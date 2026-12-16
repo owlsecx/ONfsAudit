@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ONfsAudit
+GenericName=NFS Export Auditor
+Comment=Offline NFS export/config auditor — /etc/exports, squash, Kerberos, ports, CIDR, nfs.conf, idmapd, fstab; CWE + ATT&CK, SARIF
+Exec=x-terminal-emulator -e bash -c "ONfsAudit; echo; read -n1 -r -p 'Press any key to close...'"
+Icon=/usr/share/icons/Owl.png
+Terminal=false
+Categories=Security;System;Network;
+Keywords=ONfsAudit;owlsec;nfs;exports;squash;kerberos;fstab;audit;sarif;
+StartupNotify=true
