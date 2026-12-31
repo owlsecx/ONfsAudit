@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .accepted import accepted_text
 from typing import Any, Dict, List, Optional
 
 from .colour_design_system import C, color
@@ -158,3 +159,4 @@ def render_report(rep: Dict[str, Any], min_sev: Optional[str] = None, verbose: b
             print("  │ " + str(i) + ". " + sev_label(x["severity"]) + " " + x["title"])
             print("  │      " + color(x["remediation"], C.DIM))
     print()
+    print(accepted_text(rep), end="")

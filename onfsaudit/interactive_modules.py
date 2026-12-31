@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from .compare import DIFF_FORMATS, compare_reports, read_report, render_diff
+from .recognise import why_unknown
+from .accepted import load_accepted
+from .accepted import apply_accepted
 from pathlib import Path
 from typing import Any, Dict, Optional
 import concurrent.futures as cf
@@ -61,6 +65,16 @@ def _remember(rep: Dict[str, Any], **kw: Any) -> None:
     except Exception:
         _LAST["parsed"] = None
 
+def _without_accepted(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """Leave out what the list of the settings accepts."""
+    if CONFIG.get("accept_file"):
+        try:
+            rep = apply_accepted(rep, load_accepted(CONFIG["accept_file"]))
+        except (OSError, ValueError) as e:
+            err("Accepted list not used: " + str(e))
+    return dict(rep, min_severity=CONFIG.get("min_severity", "info"))
+
+
 def _after(rep: Dict[str, Any], label: str) -> None:
     offer_export(rep, label)
     offer_clipboard(report_to_txt(rep, CONFIG.get("min_severity", "info")))
@@ -81,7 +95,10 @@ def module_live() -> None:
     info("Reads /etc/exports, /etc/exports.d, /etc/nfs.conf, /etc/idmapd.conf, /etc/fstab.")
     hint("Nothing is mounted, executed or modified.")
     kw: Dict[str, Any] = {}
-    rep = _run_with_spinner(**kw)
+    rep = _without_accepted(_run_with_spinner(**kw))
+    if not any(s["status"] == "ok" for s in rep["sources"]):
+        err("Nothing to audit: no NFS configuration found.")
+        return
     _remember(rep, **kw)
     render_report(rep)
     _after(rep, "live")
@@ -93,7 +110,10 @@ def module_tree() -> None:
     if not root:
         return
     kw = {"root": root}
-    rep = _run_with_spinner(**kw)
+    rep = _without_accepted(_run_with_spinner(**kw))
+    if not any(s["status"] == "ok" for s in rep["sources"]):
+        err("Nothing to audit: no NFS configuration found.")
+        return
     _remember(rep, **kw)
     render_report(rep)
     _after(rep, Path(root).name or "tree")
@@ -107,6 +127,11 @@ def module_files() -> None:
     fs = _ask_existing_path("fstab file", default="")
     if not any((ex, nc, im, fs)):
         err("No files selected."); return
+    for path in filter(None, (ex, nc, im, fs)):
+        why = why_unknown(path)
+        if why:
+            err(f"Not graded: {path} ({why})")
+            return
     tmp_empty = None
     kw: Dict[str, Any] = {"exports_file": ex, "nfsconf_file": nc, "idmapd_file": im, "fstab_file": fs}
     if not ex or not fs or not nc or not im:
@@ -124,6 +149,7 @@ def module_files() -> None:
             except OSError:
                 pass
     rep["sources"] = [s for s in rep["sources"] if not s["path"].startswith(tempfile.gettempdir() + "/onfs-empty-")]
+    rep = _without_accepted(rep)
     _remember(rep, **{"exports_file": ex} if ex else {})
     render_report(rep)
     _after(rep, "files")
@@ -244,6 +270,23 @@ def module_demo() -> None:
         ok("Self-test passed.")
     else:
         err("Self-test failed (exit code 3 in CLI mode).")
+
+def module_compare() -> None:
+    print_header("Compare two reports")
+    info("Two JSON reports of ONfsAudit; a line that only moved is no difference.")
+    old = ask("Older report")
+    new = ask("Newer report") if old else ""
+    if not new:
+        err("No path entered.")
+        return
+    try:
+        diff = compare_reports(read_report(old), read_report(new))
+    except (OSError, ValueError) as e:
+        err(str(e))
+        return
+    render_diff(diff)
+    offer_save(DIFF_FORMATS["html"](diff), "onfsaudit-comparison.html")
+
 
 def module_settings() -> None:
     while True:

@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+from .recognise import why_unknown
+from .compare import show_diff
+from .compare import read_report
+from .compare import compare_reports
+from .accepted import apply_accepted
+from .accepted import load_accepted
+from .colour_design_system import _strip_ansi
+import io
+import contextlib
 from pathlib import Path
 from typing import List, Optional
 import argparse
@@ -34,6 +43,8 @@ _EPILOG = """examples:
   ONfsAudit --check-line '/srv *(rw,no_root_squash)'
   ONfsAudit --exports /etc/exports --harden     print hardened exports proposal
   ONfsAudit --list-rules | --explain NFS-E010
+  ONfsAudit --root ./collected -o report.html --accept accepted.json
+  ONfsAudit --root ./collected --baseline old.json
   ONfsAudit --demo                              built-in self-test (exit 3 on miss)
 
 exit codes: 0 ok · 1 error · 2 --fail-on threshold reached · 3 self-test failed
@@ -75,6 +86,10 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--sarif", action="store_true", help="shortcut for --format sarif")
     parser.add_argument("-o", "--output", metavar="FILE", help="write report to FILE")
     parser.add_argument("--list-rules", action="store_true", help="list all rules")
+    parser.add_argument("--accept", metavar="FILE", help="JSON list of accepted findings (see the README)")
+    parser.add_argument("--baseline", metavar="OLD.json",
+                        help="audit, then show what is new and what was resolved since a saved report")
+    parser.add_argument("--compare", nargs=2, metavar=("OLD.json", "NEW.json"), help="compare two saved reports")
     parser.add_argument("--explain", metavar="RULE", help="explain one rule")
     parser.add_argument("--demo", action="store_true", help="run the built-in self-test")
     parser.add_argument("-q", "--quiet", action="store_true", help="terse console output")
@@ -87,7 +102,15 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     min_sev = args.min_severity or CONFIG.get("min_severity", "info")
     if min_sev not in SEVERITIES:
         min_sev = "info"
-    fmt = "json" if args.json else ("sarif" if args.sarif else args.format)
+    by_name = Path(args.output).suffix.lower().lstrip(".") if args.output else ""
+    fmt = "json" if args.json else ("sarif" if args.sarif else args.format or (by_name if by_name in _FORMATS else None))
+    if args.compare:
+        try:
+            diff = compare_reports(*(read_report(p) for p in args.compare))
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt or "txt", args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
 
     if args.list_rules:
         return _emit(list_rules_text(), args.output)
@@ -97,7 +120,12 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
             print("[ERROR] unknown rule: " + args.explain, file=sys.stderr); return 1
         return _emit(t, args.output)
     if args.demo:
-        return run_demo(verbose=True)
+        if not args.output:
+            return run_demo(verbose=True)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_demo(verbose=True)
+        return _emit(_strip_ansi(buf.getvalue()), args.output) or rc
 
     if args.check_line:
         res = analyze_line(args.check_line)
@@ -126,12 +154,43 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
         parser.print_help()
         return 0
 
+    skipped = []
+    for name in ("exports", "nfs_conf", "idmapd", "fstab"):
+        why = why_unknown(Path(getattr(args, name)).expanduser()) if getattr(args, name) else ""
+        if why:
+            print(f"[ERROR] not graded: {getattr(args, name)} ({why})", file=sys.stderr)
+            skipped.append(name)
+    if skipped and (args.root or args.scan or len(skipped) == sum(
+            1 for name in ("exports", "nfs_conf", "idmapd", "fstab") if getattr(args, name))):
+        return 1
+    for name in skipped:
+        setattr(args, name, None)
+    accepted = []
+    if args.accept or CONFIG.get("accept_file"):
+        try:
+            accepted = load_accepted(args.accept or CONFIG["accept_file"])
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
     rep = run_audit(root=args.root, exports_file=args.exports, nfsconf_file=args.nfs_conf,
                     idmapd_file=args.idmapd, fstab_file=args.fstab,
                     progress=sys.stdout.isatty() and not fmt and not args.output)
-    rc = 0
+    if not any(s["status"] == "ok" for s in rep["sources"]):
+        print("[ERROR] nothing to audit: no NFS configuration found", file=sys.stderr)
+        return 1
+    if accepted:
+        rep = apply_accepted(rep, accepted)
+    rep["min_severity"] = min_sev
+    if args.baseline:
+        try:
+            diff = compare_reports(read_report(args.baseline), rep)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt or "txt", args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
+    rc = 1 if skipped else 0
     if fmt or args.output:
-        rc = _emit(render_format(rep, fmt or CONFIG.get("default_format", "txt"), min_sev), args.output)
+        rc = _emit(render_format(rep, fmt or CONFIG.get("default_format", "txt"), min_sev), args.output) or rc
     elif args.quiet:
         sc = rep["score"]
         print("ONfsAudit grade " + sc["grade"] + " score " + str(sc["score"]) + " findings "

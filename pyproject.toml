@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onfsaudit"
-version = "1.0"
+version = "2.0.0"
 description = "Offline NFS Export Configuration Auditor — read-only audit of /etc/exports (+ exports.d), effective exports(5) options, client breadth, no_root_squash/all_squash/sec downgrades, insecure ports/locks, nfs.conf (NFSv2/UDP/unpinned ports), idmapd, fstab client mounts and collected-tree cross checks, scored A+…F with CWE + MITRE ATT&CK and TXT/MD/JSON/CSV/SARIF export"
 readme = "README.md"
 requires-python = ">=3.8"

@@ -15,6 +15,7 @@ _APP_DIR      = Path.home() / "ONfsAudit"
 _CONFIG_FILE  = _APP_DIR / "config.json"
 
 _DEFAULT_CONFIG: Dict[str, Any] = {
+    "accept_file":      "",
     "min_severity":      "info",
     "show_pass":         True,
     "broad_cidr_prefix": 16,

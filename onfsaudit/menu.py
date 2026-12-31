@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .interactive_modules import module_compare
 import sys
 import time
 
@@ -23,6 +24,7 @@ _MENU_ITEMS = [
     ("7",  C.MAGENTA, "Rule Catalogue",      "rules with CWE / MITRE mapping"),
     ("8",  C.BLUE,    "Option Reference",    "exports(5) options explained"),
     ("9",  C.BLUE,    "Self-Test",           "built-in demo with expected findings"),
+    ("C",  C.CYAN,    "Compare Reports",     "what is new, what was resolved"),
     ("S",  C.YELLOW,  "Settings",            "severity filter, CIDR limits, save dir"),
     ("A",  C.YELLOW,  "About",               "version & coverage"),
     ("X",  C.RED,     "Exit",                ""),
@@ -38,6 +40,7 @@ _DISPATCH = {
     "7": module_rules,
     "8": module_options,
     "9": module_demo,
+    "C": module_compare,
     "S": module_settings,
     "A": module_about,
 }
